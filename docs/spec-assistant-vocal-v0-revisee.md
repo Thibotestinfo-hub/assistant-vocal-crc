@@ -43,7 +43,7 @@ Les horaires d'ouverture restent calculés et transmis en variable dynamique `{{
 | *`passages_temps_reel`* | *SIRI `BDE_URB`* | *v1* |
 | *`perturbations`* | *GTFS-RT Service Alerts* | *v1* |
 
-**Alerte à câbler** : le GTFS `mamp-bde` expire le 30/08/2026. Le job quotidien doit alerter si la validité se termine dans moins de 7 jours.
+**Rechargement et alerte (câblés le 21/12/2026)** : le GTFS `mamp-bde` est publié par périodes parfois très courtes (deux semaines pour Noël 2026) et avant son premier jour de validité. Le serveur le recharge chaque nuit à partir de 3h ; un fichier pas encore valable reste en attente jusqu'à son premier jour. Le back-office alerte si la validité se termine dans moins de 7 jours sans fichier suivant.
 
 ### Corpus documentaire (bloc A)
 
@@ -155,9 +155,12 @@ Retour :
     { "ligne": "9", "destination": "Pallières", "heure": "09:12", "dans_minutes": 7 }
   ],
   "premier": "05:40",
-  "dernier": "20:15"
+  "dernier": "20:15",
+  "erreur": null
 }
 ```
+
+- Si la date demandée n'est pas couverte par le GTFS chargé, seul `erreur` est renseigné et `circule_aujourdhui` est nul : l'agent dit qu'il n'a pas l'information et propose un conseiller, il ne dit **jamais** que la ligne ne circule pas. Même règle pour `calculer_itineraire`.
 
 - `type = circulation` répond à « est-ce que ça roule le dimanche ». C'est un motif d'appel fréquent et souvent mal traité.
 - `type = creneau` répond à « quels sont les départs entre 14h et 16h ? ». `heure_debut` et `heure_fin` sont alors obligatoires (HH:MM) ; `departs` contient tous les passages dans la plage, bornes incluses, sans `dans_minutes` (la plage n'est pas nécessairement centrée sur maintenant).

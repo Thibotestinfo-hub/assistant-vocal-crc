@@ -18,7 +18,7 @@ taille, pas généralisable à un réseau plus grand.
 from datetime import datetime, timedelta
 
 from assistant.outils.arrets import charger_arrets_logiques
-from assistant.outils.db import connexion_gtfs
+from assistant.outils.db import connexion_gtfs, erreur_hors_periode
 from assistant.outils.horaires_theoriques import FUSEAU, _formater_heure, _services_actifs
 
 # Délai de correspondance jugé réaliste : le temps de descendre et
@@ -179,6 +179,13 @@ def calculer_itineraire(arret_depart_id, arret_arrivee_id, date=None, heure=None
 
     maintenant = datetime.now(FUSEAU)
     date_cible = datetime.strptime(date, "%Y-%m-%d").date() if date else maintenant.date()
+
+    erreur = erreur_hors_periode(conn, date_cible)
+    if erreur:
+        if fermer:
+            conn.close()
+        return {"trouve": False, "erreur": erreur}
+
     if heure:
         heure_secondes = _secondes(heure)
     elif date is None or date_cible == maintenant.date():

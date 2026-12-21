@@ -21,10 +21,11 @@ et l'anneau du bouton, comme dans la maquette."""
 import html
 import json
 import time
+from datetime import datetime
 from urllib.parse import quote
 
 from assistant.elevenlabs_api import nom_voix, voix_disponibles
-from assistant.outils.db import horodatage
+from assistant.outils.db import _FUSEAU, horodatage
 
 # Conversion affichage seulement (le montant reste stocké en USD, tel que
 # rapporté par ElevenLabs — cost_fiat) : un chiffre interne à l'équipe pour
@@ -940,6 +941,44 @@ def _bandeau_rappels_attente(n):
 </a>"""
 
 
+# Seuil d'alerte fixé par la spec (docs/spec-assistant-vocal-v0-revisee.md, §3).
+SEUIL_ALERTE_GTFS_JOURS = 7
+
+
+def _alerte_horaires(periode, suivante, jour):
+    """Texte d'alerte sur la validité des horaires, ou None si tout va
+    bien. Pas d'alerte de fin proche si le fichier suivant est déjà là."""
+    if periode is None:
+        return "Aucun horaire chargé : l'assistant ne peut pas répondre sur les horaires."
+    debut, fin = periode
+    if not debut <= jour <= fin:
+        return (f"Horaires non valables aujourd'hui (fichier du {debut:%d/%m/%Y} au {fin:%d/%m/%Y}) : "
+                "l'assistant répond qu'il n'a pas l'information.")
+    if (fin - jour).days < SEUIL_ALERTE_GTFS_JOURS and suivante is None:
+        return (f"Les horaires chargés expirent le {fin:%d/%m/%Y} et le réseau n'a pas "
+                "encore publié la suite.")
+    return None
+
+
+def _bandeau_horaires(periode, suivante):
+    alerte = _alerte_horaires(periode, suivante, datetime.now(_FUSEAU).date())
+    return f'<div class="bandeau-rappels">🕒 {alerte}</div>' if alerte else ""
+
+
+def _carte_horaires(periode, suivante):
+    if periode:
+        texte = f"Valables du {periode[0]:%d/%m/%Y} au <strong>{periode[1]:%d/%m/%Y}</strong>."
+    else:
+        texte = "Aucun horaire chargé."
+    if suivante:
+        texte += f" Fichier suivant prêt : du {suivante[0]:%d/%m/%Y} au {suivante[1]:%d/%m/%Y}."
+    return f"""<div class="carte">
+  <h2>Horaires chargés</h2>
+  <p>{texte}</p>
+  <p class="sous-libelle">Rechargés automatiquement chaque nuit depuis la source officielle.</p>
+</div>"""
+
+
 def _ligne_tableau_demande(d):
     date, _, heure = (d["cree_le"] or "").partition("T")
     opt_in = "Oui" if d["opt_in_marketing"] else "Non"
@@ -1325,7 +1364,8 @@ def page_backoffice(appels, activations, nb_appels, satisfaction, satisfaction_c
                      demandes_rappel, en_cours, regles_prononciation, rappels_en_attente=0,
                      repartition_horaire=None, erreur_voix=False, detail_voix="", erreur_prononciation=False,
                      format_sms="emoji", resume_sms=None, site_web_actuel="", erreur_site_web=False,
-                     telephone_rgpd="", dossier_rgpd=None, erreur_rgpd=False):
+                     telephone_rgpd="", dossier_rgpd=None, erreur_rgpd=False,
+                     periode_horaires=None, periode_suivante=None):
     resume_sms = resume_sms or {"nb_sms_envoyes": 0, "nb_segments": 0}
     repartition_horaire = repartition_horaire or [0] * 96
     bonnes, total_eval = satisfaction
@@ -1408,6 +1448,7 @@ def page_backoffice(appels, activations, nb_appels, satisfaction, satisfaction_c
       {_carte_voix(erreur_voix, detail_voix)}
       {_carte_format_sms(format_sms)}
       {_carte_site_web(site_web_actuel, erreur_site_web)}
+      {_carte_horaires(periode_horaires, periode_suivante)}
       {_carte_appels_en_cours(en_cours)}
       <div class="carte carte-outils">
         <h2>Outils actifs</h2>
@@ -1420,6 +1461,7 @@ def page_backoffice(appels, activations, nb_appels, satisfaction, satisfaction_c
 
   <div id="onglet-suivi" class="contenu-onglet">
 
+    {_bandeau_horaires(periode_horaires, periode_suivante)}
     {_bandeau_rappels_attente(rappels_en_attente)}
 
     <div class="section-indicateurs">
