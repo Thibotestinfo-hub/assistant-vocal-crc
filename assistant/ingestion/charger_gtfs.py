@@ -34,11 +34,10 @@ def heure_en_secondes(t):
     return h * 3600 + m * 60 + s
 
 
-def charger():
-    if DB_PATH.exists():
-        DB_PATH.unlink()
+def charger(db_path=DB_PATH):
+    db_path.unlink(missing_ok=True)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db_path)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
     agency = lire_csv("agency.txt")
@@ -121,7 +120,7 @@ def charger():
     )
     jours_restants = (fin_validite - date.today()).days
 
-    print(f"Base chargée : {DB_PATH}")
+    print(f"Base chargée : {db_path}")
     print(f"  {len(stops)} arrêts, {len(routes)} lignes, {len(trips)} courses, "
           f"{len(stop_times)} dessertes")
 

@@ -51,7 +51,8 @@ from assistant.backoffice.prononciation import ajouter_regle, lister_toutes_regl
 from assistant.elevenlabs_api import apercu_voix, appels_en_cours, changer_reglages_voix, synthetiser_texte
 from assistant.ingestion.extraire_corpus import site_web
 from assistant.ingestion.prononciation import nom_prononcable
-from assistant.outils.db import _FUSEAU, definir_parametre, obtenir_parametre
+from assistant.ingestion.provisionner import activer_gtfs_suivant, provisionner
+from assistant.outils.db import DB_GTFS_SUIVANT_PATH, _FUSEAU, definir_parametre, obtenir_parametre, periode_gtfs
 from assistant.outils.horaires_crc import crc_ouvert_maintenant
 from assistant.outils.horaires_theoriques import horaires_theoriques
 from assistant.outils.itineraire import calculer_itineraire
@@ -64,6 +65,32 @@ from assistant.outils.rechercher_information import prechauffer, rechercher_info
 from assistant.outils.reperes import rechercher_repere
 from assistant.outils.satisfaction import enregistrer_satisfaction
 from assistant.outils.transfert import transferer_agent
+
+# Heure (de Paris) à partir de laquelle le GTFS est rechargé chaque nuit :
+# aucun bus ni presque aucun appel à ce moment-là.
+HEURE_RECHARGEMENT_GTFS = 3
+
+
+async def _suivi_gtfs():
+    """Toutes les 15 minutes : met en service le GTFS en attente si son
+    premier jour est arrivé, et recharge le GTFS publié une fois par nuit.
+    Sans ça, le fichier chargé au démarrage finit par expirer et plus
+    aucun horaire ne répond (panne du 21/12/2026). En cas d'échec, la base
+    en service est conservée et on réessaie au passage suivant."""
+    dernier_rechargement = None
+    while True:
+        try:
+            await asyncio.to_thread(activer_gtfs_suivant)
+            maintenant = datetime.now(_FUSEAU)
+            if maintenant.hour >= HEURE_RECHARGEMENT_GTFS and dernier_rechargement != maintenant.date():
+                # Dans un thread : ne bloque pas les appels en cours.
+                await asyncio.to_thread(provisionner)
+                dernier_rechargement = maintenant.date()
+        except Exception as e:
+            # Le type seulement : le message pourrait contenir l'URL avec la clé.
+            print(f"⚠️  Rechargement du GTFS échoué ({type(e).__name__}), base conservée.", flush=True)
+        await asyncio.sleep(15 * 60)
+
 
 @asynccontextmanager
 async def _cycle_de_vie(app: FastAPI):
@@ -80,6 +107,7 @@ async def _cycle_de_vie(app: FastAPI):
             purger_transcripts_expires()
 
     tache = asyncio.create_task(_purge_quotidienne())
+    tache_gtfs = asyncio.create_task(_suivi_gtfs())
     # Préchauffe le modèle d'embeddings (rechercher_information) en tâche
     # de fond, dans un thread séparé pour ne jamais bloquer la boucle
     # d'événements — en particulier /sante, qui doit répondre vite pour
@@ -90,6 +118,7 @@ async def _cycle_de_vie(app: FastAPI):
     asyncio.create_task(asyncio.to_thread(prechauffer))
     yield
     tache.cancel()
+    tache_gtfs.cancel()
 
 
 app = FastAPI(title="Assistant vocal — API des outils", lifespan=_cycle_de_vie)
@@ -329,6 +358,7 @@ def route_backoffice_liste_appels(erreur_voix: bool = False, detail_voix: str = 
         resume_sms=resumer_sms(),
         site_web_actuel=site_web(), erreur_site_web=erreur_site_web,
         telephone_rgpd=telephone_rgpd, dossier_rgpd=dossier_rgpd, erreur_rgpd=erreur_rgpd,
+        periode_horaires=periode_gtfs(), periode_suivante=periode_gtfs(DB_GTFS_SUIVANT_PATH),
     )
 
 

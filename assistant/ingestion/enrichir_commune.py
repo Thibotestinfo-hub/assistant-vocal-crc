@@ -39,7 +39,7 @@ def telecharger_contours():
         return json.load(f)
 
 
-def enrichir():
+def enrichir(db_path=DB_PATH):
     geojson = telecharger_contours()
     # Pour chaque commune : (nom, code_insee, polygone shapely)
     communes = [
@@ -51,7 +51,7 @@ def enrichir():
         for feature in geojson["features"]
     ]
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     stops = conn.execute("SELECT stop_id, stop_lat, stop_lon FROM stops").fetchall()
 

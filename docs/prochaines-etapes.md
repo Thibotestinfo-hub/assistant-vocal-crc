@@ -1,5 +1,20 @@
 # Prochaines étapes — état au 25/09/2026
 
+## ✅ Fait le 21/12/2026 — GTFS rechargé chaque nuit, fin des « ne circule pas » à tort
+
+Panne en démo : Zen A annoncée comme ne circulant pas. Le GTFS n'était
+téléchargé qu'au démarrage du serveur, et celui chargé ne couvrait plus
+le 21/12. Trois corrections : rechargement chaque nuit (l'ancien fichier
+reste en service jusqu'au premier jour du nouveau), réponse « je n'ai pas
+l'information » hors période couverte, validité affichée au back-office.
+Vérification : `uv run python tests/verifier_gtfs.py`.
+
+**Reste ouvert** : les lignes 2 et 3 sont absentes du GTFS publié alors
+que le site en donne les fiches horaires — à signaler au réseau. Et un
+redéploiement efface `data/gtfs.db` : s'il tombe entre la publication
+d'un nouveau GTFS et son premier jour, l'ancien n'est plus récupérable
+et l'assistant répond « je n'ai pas l'information » jusque-là.
+
 ## ✅ Fait le 20/11/2026 — page publique d'information RGPD, prompt "Sorties" corrigé, prérequis DSI formalisés pour Vitrolles
 
 Reprise après 18 jours d'inactivité, trois chantiers dans la même session.

@@ -34,6 +34,8 @@ from zoneinfo import ZoneInfo
 
 RACINE = Path(__file__).resolve().parent.parent.parent
 DB_GTFS_PATH = RACINE / "data" / "gtfs.db"
+# Prochain GTFS, en attente de son premier jour (voir ingestion/provisionner.py).
+DB_GTFS_SUIVANT_PATH = RACINE / "data" / "gtfs_suivant.db"
 DB_APP_PATH = RACINE / "data" / "etat" / "assistant.db"
 
 # Le serveur (Clever Cloud) tourne en UTC, pas en heure française (même
@@ -308,6 +310,54 @@ def connexion_gtfs():
     conn = sqlite3.connect(DB_GTFS_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def periode_couverte(conn):
+    """(premier jour, dernier jour) couverts par le GTFS chargé, ou None
+    s'il ne contient aucune course. Calculé sur les calendriers eux-mêmes
+    plutôt que sur feed_info.txt, qui est facultatif dans la norme GTFS."""
+    debut, fin = conn.execute(
+        """
+        SELECT MIN(debut), MAX(fin) FROM (
+            SELECT start_date AS debut, end_date AS fin FROM calendar
+            WHERE service_id IN (SELECT service_id FROM trips)
+            UNION ALL
+            SELECT date, date FROM calendar_dates
+            WHERE exception_type = 1 AND service_id IN (SELECT service_id FROM trips)
+        )
+        """
+    ).fetchone()
+    if debut is None:
+        return None
+    return datetime.strptime(debut, "%Y%m%d").date(), datetime.strptime(fin, "%Y%m%d").date()
+
+
+def periode_gtfs(chemin=DB_GTFS_PATH):
+    """Comme periode_couverte, à partir d'un fichier. None s'il n'existe
+    pas (sans ce test, sqlite3.connect créerait un fichier vide)."""
+    if not chemin.exists():
+        return None
+    conn = sqlite3.connect(chemin)
+    try:
+        return periode_couverte(conn)
+    finally:
+        conn.close()
+
+
+def erreur_hors_periode(conn, date):
+    """Message d'erreur si le GTFS chargé ne couvre pas cette date, sinon
+    None. Indispensable pour ne pas confondre "aucun bus ce jour-là" et
+    "nous n'avons pas les horaires de ce jour-là" : le 21/12/2026,
+    l'agent a affirmé que la Zen A ne circulait pas alors que le GTFS
+    était seulement périmé. Le message est lu par l'agent vocal."""
+    periode = periode_couverte(conn)
+    if periode and periode[0] <= date <= periode[1]:
+        return None
+    return (
+        f"horaires indisponibles pour le {date.isoformat()} : cette date n'est pas "
+        "couverte par nos données. Ne dis PAS que la ligne ne circule pas : dis que "
+        "tu n'as pas l'information et propose de joindre un conseiller."
+    )
 
 
 def connexion_app():

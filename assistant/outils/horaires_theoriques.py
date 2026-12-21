@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from assistant.outils.arrets import trouver_par_stop_id
-from assistant.outils.db import connexion_gtfs
+from assistant.outils.db import connexion_gtfs, erreur_hors_periode
 
 JOURS_SEMAINE = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -142,6 +142,13 @@ def horaires_theoriques(arret_id, ligne=None, direction=None, type="prochains",
 
     maintenant = datetime.now(FUSEAU)
     date_cible = datetime.strptime(date, "%Y-%m-%d").date() if date else maintenant.date()
+
+    erreur = erreur_hors_periode(conn, date_cible)
+    if erreur:
+        if fermer:
+            conn.close()
+        return {"erreur": erreur}
+
     maintenant_secondes = None
     if type == "prochains" and (date is None or date_cible == maintenant.date()):
         maintenant_secondes = maintenant.hour * 3600 + maintenant.minute * 60 + maintenant.second
@@ -158,6 +165,7 @@ def horaires_theoriques(arret_id, ligne=None, direction=None, type="prochains",
     dernier = _formater_heure(departs_jour[-1]["_secondes"]) if departs_jour else None
 
     departs_reponse = []
+    erreur = None
     if type == "prochains":
         source = departs_jour
         base_secondes = maintenant_secondes
@@ -169,6 +177,8 @@ def horaires_theoriques(arret_id, ligne=None, direction=None, type="prochains",
                 lendemain = date_cible + timedelta(days=1)
                 source = _departs_du_jour(conn, arret["membres"], lendemain, ligne, direction)
                 jours_decales = 1
+                # Dernier soir couvert par le GTFS : on ne sait rien de demain.
+                erreur = erreur_hors_periode(conn, lendemain)
         for d in source[:nb]:
             secondes_absolues = d["_secondes"] + jours_decales * 86400
             dans_minutes = None
@@ -205,4 +215,5 @@ def horaires_theoriques(arret_id, ligne=None, direction=None, type="prochains",
         "departs": departs_reponse,
         "premier": premier,
         "dernier": dernier,
+        "erreur": erreur,
     }
